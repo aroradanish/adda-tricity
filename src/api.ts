@@ -52,10 +52,11 @@ export interface ApiResult<T> {
 
 export async function api<T = unknown>(
   path: string,
-  init?: { method?: "GET" | "POST"; body?: unknown },
+  init?: { method?: "GET" | "POST"; body?: unknown; token?: string | null },
 ): Promise<ApiResult<T>> {
   try {
-    const token = await bearerToken().catch(() => null);
+    /* init.token lets a caller retry with a token it just refreshed */
+    const token = init?.token !== undefined ? init.token : await bearerToken().catch(() => null);
     const headers: Record<string, string> = {};
     if (init?.body !== undefined) headers["Content-Type"] = "application/json";
     if (token) headers.Authorization = `Bearer ${token}`;

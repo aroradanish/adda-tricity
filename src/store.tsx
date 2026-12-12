@@ -11,7 +11,7 @@ import {
 import { useNavigate } from "react-router-dom";
 import { api, endCookieSession, type Bootstrap, type SessionUser } from "./api";
 import { describeError } from "./feedback";
-import { signOutAll, subscribeAuth } from "./firebase";
+import { bearerToken, signOutAll, subscribeAuth } from "./firebase";
 import { EVENTS, NAME_POOL, PACKAGES, VIBE_POOL, type AppEvent } from "./data";
 
 export interface Toast {
@@ -41,6 +41,8 @@ export interface BoardStats {
 
 interface StoreShape {
   mode: Mode;
+  /** why the first /api/bootstrap call failed, shown on the private pages */
+  bootError: string;
   user: SessionUser | null;
   events: AppEvent[];
   joined: string[];
@@ -96,6 +98,7 @@ const pick = <T,>(arr: T[]): T => arr[rnd(arr.length)];
 export function AppProvider({ children }: { children: ReactNode }) {
   const nav = useNavigate();
   const [mode, setMode] = useState<Mode>("loading");
+  const [bootError, setBootError] = useState("");
   const [user, setUser] = useState<SessionUser | null>(null);
   const [events, setEvents] = useState<AppEvent[]>(EVENTS);
   const [joined, setJoined] = useState<string[]>([]);
@@ -162,15 +165,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
 
-    const load = async (initial: boolean) => {
-      const res = await api<Bootstrap>("/api/bootstrap");
+    const load = async (initial: boolean, attempt = 0) => {
+      let res = await api<Bootstrap>("/api/bootstrap");
+      /* A session the server no longer accepts (a stale token) is not an
+         offline app: mint a fresh token once and try again. */
+      if (res.status === 401 && attempt === 0) {
+        const fresh = await bearerToken(true).catch(() => null);
+        if (fresh) res = await api<Bootstrap>("/api/bootstrap", { token: fresh });
+      }
       if (cancelled) return;
       const hasBackend = res.status === 200 && Array.isArray(res.data?.events);
 
       if (!hasBackend) {
-        if (initial) setMode("local");
+        /* One slow or failed first call must not lock the app into demo mode.
+           Retry twice before saying the backend is not there. */
+        if (initial && attempt < 2) {
+          window.setTimeout(() => void load(true, attempt + 1), 1200 * (attempt + 1));
+          return;
+        }
+        if (initial) {
+          setBootError(res.status === 0 ? "network unreachable" : `${res.status}: ${res.error || "no answer"}`);
+          setMode("local");
+        }
         return;
       }
+      setBootError("");
 
       const data = res.data!;
       if (data.stats) setStats(data.stats);
@@ -460,6 +479,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value = useMemo<StoreShape>(
     () => ({
       mode,
+      bootError,
       user,
       events,
       joined,
@@ -478,7 +498,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       signIn,
       signOut,
     }),
-    [mode, user, events, joined, saved, toggleSave, stats, toasts, feed, burst, join, leave, publish, pushToast, triggerBurst, replaceEvent, signIn, signOut],
+    [mode, bootError, user, events, joined, saved, toggleSave, stats, toasts, feed, burst, join, leave, publish, pushToast, triggerBurst, replaceEvent, signIn, signOut],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

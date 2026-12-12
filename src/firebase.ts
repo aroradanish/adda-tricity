@@ -39,13 +39,16 @@ export const authReady = new Promise<void>((resolve) => {
 });
 onAuthStateChanged(auth, () => readyMark(), () => readyMark());
 
-/** Bearer token for the current Firebase user, or null when signed out. */
-export async function bearerToken(): Promise<string | null> {
-  await authReady;
+/** Bearer token for the current Firebase user, or null when signed out.
+    `force` mints a new token after the server rejected the old one. */
+export async function bearerToken(force = false): Promise<string | null> {
+  /* A blocked or slow Firebase SDK must never stall every API call: wait for
+     the restored session, but only for a moment, then send the request. */
+  await Promise.race([authReady, new Promise<void>((resolve) => setTimeout(resolve, 1500))]);
   const user = auth.currentUser;
   if (!user) return null;
   try {
-    return await user.getIdToken();
+    return await user.getIdToken(force);
   } catch {
     return null;
   }

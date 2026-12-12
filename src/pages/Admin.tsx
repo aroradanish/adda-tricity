@@ -155,7 +155,7 @@ function StatCard({ label, value, color, muted = false }: { label: string; value
 }
 
 export default function Admin() {
-  const { mode, user, signOut, pushToast } = useApp();
+  const { mode, bootError, user, signOut, pushToast } = useApp();
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab>(initialTab);
@@ -220,12 +220,36 @@ export default function Admin() {
     }
   };
 
+  /* still booting: a slow start is not demo mode, so do not say it is */
+  if (mode === "loading") {
+    return (
+      <div className="mx-auto grid min-h-[55vh] max-w-[900px] place-items-center px-4 sm:px-6">
+        <p className="label-mono animate-pulse text-inksoft">loading the console…</p>
+      </div>
+    );
+  }
+
   if (mode !== "server") {
     return (
       <div className="mx-auto max-w-[900px] px-4 py-16 text-center sm:px-6">
         <p className="font-display text-3xl font-extrabold">Moderator console</p>
         <p className="mt-2 text-inksoft">The moderator console needs the live backend, which this demo mode isn't connected to.</p>
-        <Link to="/" className="btn mt-5 bg-lime">Back to the feed</Link>
+        {bootError && (
+          <p className="mt-3 rounded-xl border-2 border-ink bg-sun/40 px-3 py-2 font-mono text-[11px]">
+            first answer: {bootError}
+          </p>
+        )}
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <button onClick={() => window.location.reload()} className="btn bg-lime">
+            ↻ try again
+          </button>
+          {user && (
+            <button onClick={signOut} className="btn bg-paper">
+              ⎋ sign out
+            </button>
+          )}
+          <Link to="/" className="btn bg-paper">Back to the feed</Link>
+        </div>
       </div>
     );
   }
@@ -298,6 +322,10 @@ export default function Admin() {
           <p className="mt-2 text-inksoft">
             Your account ({user.email || user.name || "signed in"}) doesn't have the moderator role.
             Access is enforced on the server, not just hidden in the UI.
+          </p>
+          <p className="mt-2 font-mono text-[11px] text-inksoft">
+            role: {user.role ?? "user"} · id: {user.sub}
+            {user.email ? ` · ${user.email}` : ""}
           </p>
           {error && <p className="mt-2 font-mono text-xs text-inksoft">{error}</p>}
           <div className="mt-4 flex flex-wrap justify-center gap-2">

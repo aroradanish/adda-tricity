@@ -624,7 +624,18 @@ async function loadAccess(
      sign-up does not check ownership) and inherit the role. */
   const allowlisted =
     !!email && emailVerified && listed.includes(email.toLowerCase());
-  const role = row?.role === "admin" || allowlisted ? "admin" : "user";
+  /* A moderator row can sit under an older sign-in id (for example after
+     moving from Google to email sign-in). When Firebase proved the address,
+     that same address also opens the role it already holds. */
+  let emailAdmin = false;
+  if (row?.role !== "admin" && email && emailVerified) {
+    const byEmail = await env.DB
+      .prepare("SELECT 1 AS ok FROM users WHERE lower(email) = ? AND role = 'admin' LIMIT 1")
+      .bind(email.toLowerCase())
+      .first<{ ok: number }>();
+    emailAdmin = !!byEmail;
+  }
+  const role = row?.role === "admin" || emailAdmin || allowlisted ? "admin" : "user";
   const vs = row?.verified_status;
   const verifiedStatus =
     vs === "pending" || vs === "verified" || vs === "rejected" ? vs : "none";
