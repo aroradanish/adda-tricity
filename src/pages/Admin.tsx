@@ -166,6 +166,8 @@ export default function Admin() {
   const [confirmComment, setConfirmComment] = useState<number | null>(null);
   const [editOrganiser, setEditOrganiser] = useState<{ sub: string; name: string; verified: boolean } | null>(null);
   const [roster, setRoster] = useState<{ event: { id: string; title: string; host_name: string }; attendees: RosterEntry[] } | null>(null);
+  const [code, setCode] = useState("");
+  const [claimBusy, setClaimBusy] = useState(false);
   const [loadingRoster, setLoadingRoster] = useState<string | null>(null);
   const [form, setForm] = useState({
     kind: "sale",
@@ -192,6 +194,23 @@ export default function Admin() {
   useEffect(() => {
     if (mode === "server" && user) void load();
   }, [mode, user, load]);
+
+  /* The code from an existing moderator turns this signed-in account into a
+     moderator, whatever address or sign-in method it uses. */
+  const claim = async () => {
+    if (!code.trim() || claimBusy) return;
+    setClaimBusy(true);
+    const res = await api<{ ok: boolean }>("/api/admin/claim", {
+      method: "POST",
+      body: { code: code.trim() },
+    });
+    setClaimBusy(false);
+    if (res.status === 200) {
+      window.location.reload();
+      return;
+    }
+    setError(res.error || `Could not use that code (${res.status})`);
+  };
 
   const act = async (path: string, body: unknown, label: string): Promise<boolean> => {
     setBusy(true);
@@ -328,6 +347,31 @@ export default function Admin() {
             {user.email ? ` · ${user.email}` : ""}
           </p>
           {error && <p className="mt-2 font-mono text-xs text-inksoft">{error}</p>}
+          <div className="mx-auto mt-6 max-w-sm text-left">
+            <label className="mb-1.5 block text-sm font-bold" htmlFor="mod-code">
+              Have a moderator code?
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="mod-code"
+                className="input"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="moderator code"
+                autoComplete="off"
+              />
+              <button
+                onClick={() => void claim()}
+                disabled={claimBusy || !code.trim()}
+                className="btn bg-lime px-4 py-2 text-sm disabled:opacity-60"
+              >
+                {claimBusy ? "checking…" : "use code"}
+              </button>
+            </div>
+            <p className="mt-1.5 text-xs text-inksoft">
+              An existing moderator gives this code. It makes this signed-in account a moderator.
+            </p>
+          </div>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <Link to="/admin/login" className="btn bg-paper px-4 py-2 text-sm">
               sign in as another moderator

@@ -10,6 +10,7 @@ export default function AdminLogin() {
   const [params] = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState(
@@ -45,7 +46,23 @@ export default function AdminLogin() {
     void (async () => {
       try {
         await signInEmail(email, password);
-        const res = await api("/api/admin/overview");
+        let res = await api("/api/admin/overview");
+        /* not a moderator yet? the code from an existing moderator hands this
+           account the role, then the check runs again. */
+        if (res.status === 403 && code.trim()) {
+          const claim = await api<{ ok: boolean }>("/api/admin/claim", {
+            method: "POST",
+            body: { code: code.trim() },
+          });
+          if (claim.status === 200) {
+            res = await api("/api/admin/overview");
+          } else if (claim.error) {
+            await Promise.allSettled([signOutAll(), endCookieSession()]);
+            setError(claim.error);
+            setBusy(false);
+            return;
+          }
+        }
         if (res.status === 200) {
           window.location.assign("/duck");
           return;
@@ -121,6 +138,20 @@ export default function AdminLogin() {
                   onChange={(e) => setPassword(e.target.value)}
                   autoComplete="current-password"
                   required
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-sm font-bold" htmlFor="a-code">
+                  Moderator code <span className="font-normal text-inksoft">(only if you were given one)</span>
+                </label>
+                <input
+                  id="a-code"
+                  className="input"
+                  placeholder="moderator code"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  autoComplete="off"
                 />
               </div>
 

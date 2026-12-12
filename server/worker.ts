@@ -94,6 +94,8 @@ interface Env {
   APP_ORIGIN: string;
   /** comma-separated moderator emails (set as a Sites secret, never a var) */
   ADMIN_EMAILS?: string;
+  /** one shared code that lifts a signed-in account to the admin role */
+  MOD_CODE?: string;
   /** optional: Resend key — lets an organiser email the people who registered */
   RESEND_API_KEY?: string;
   /** optional: the From line on those emails, e.g. "adda <plans@yourdomain.com>" */
@@ -1919,6 +1921,31 @@ async function handle(request: Request, env: Env): Promise<Response> {
     ]);
     await audit(env, user.sub, "verify.request", user.sub);
     return json({ ok: true, verifiedStatus: "pending" }, 201);
+  }
+
+  /* ---- POST /api/admin/claim: the code from an existing moderator gives this
+     signed-in account the admin role. Use this when the allowlist cannot
+     vouch for the address (another email, another sign-in method). ---- */
+  if (path === "/api/admin/claim" && request.method === "POST") {
+    const code = String(
+      ((await request.json().catch(() => null)) as { code?: string } | null)?.code ?? "",
+    )
+      .trim()
+      .toLowerCase();
+    const expected = (env.MOD_CODE ?? "").trim().toLowerCase();
+    if (!expected) return json({ error: "This site has no moderator code set" }, 503);
+    if (!code || code !== expected) {
+      await audit(env, user.sub, "admin.claim.failed", user.sub);
+      return json({ error: "That code is wrong" }, 403);
+    }
+    await env.DB.prepare(
+      `INSERT INTO users (sub, name, email, picture, role, updated_at) VALUES (?,?,?,?, 'admin', datetime('now'))
+       ON CONFLICT(sub) DO UPDATE SET role = 'admin', updated_at = datetime('now')`,
+    )
+      .bind(user.sub, displayName(user), user.email ?? null, user.picture ?? null)
+      .run();
+    await audit(env, user.sub, "admin.claim", user.sub, user.email ?? undefined);
+    return json({ ok: true, role: "admin" });
   }
 
   /* ---- admin only: moderation console ---- */
