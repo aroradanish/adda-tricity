@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>adda. — find and create events in Chandigarh, Mohali & Panchkula</title>
+    <meta
+      name="description"
+      content="Discover and create house parties, long drives, meetups and weekend plans across Chandigarh, Mohali and Panchkula. Verified organisers, event group chats and safety reporting."
+    />
+    <meta name="theme-color" content="#CBFF3D" />
+    <meta property="og:title" content="adda. — the Tricity's event board" />
+    <meta
+      property="og:description"
+      content="House parties, long drives and weekend plans in Chandigarh, Mohali and Panchkula — with a venue map, group chats and a safety-first reporting flow."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="adda." />
+    <meta property="og:locale" content="en_IN" />
+    <meta property="og:image" content="/og-default.jpg" />
+    <meta property="og:image:alt" content="adda. — the Tricity's event board" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="adda. — the Tricity's event board" />
+    <meta
+      name="twitter:description"
+      content="House parties, long drives and weekend plans in Chandigarh, Mohali and Panchkula — with a venue map, group chats and a safety-first reporting flow."
+    />
+    <meta name="twitter:image" content="/og-default.jpg" />
+    <meta name="robots" content="index, follow" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%23CBFF3D'/><text x='50' y='72' font-size='64' text-anchor='middle' font-family='Arial Black'>a.</text></svg>"
+    />
+    <script>
+      /* apply the saved theme before first paint so there is no flash */
+      (function () {
+        try {
+          var t = localStorage.getItem("adda-theme");
+          if (t !== "dark" && t !== "light")
+            t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+          if (t === "dark") document.documentElement.classList.add("dark");
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=DM+Mono:wght@500&family=Space+Grotesk:wght@400;500;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

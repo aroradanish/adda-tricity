@@ -1,0 +1,17 @@
+
+node_modules/
+dist/
+dist-worker/
+.wrangler/
+
+.env
+.env.*
+!.env.example
+
+*.log
+.DS_Store
+# dev artefacts
+.scratch-*
+boot.json
+boot-live.json
+freebuff-realtime/.wrangler/
