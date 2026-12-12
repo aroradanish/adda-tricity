@@ -191,6 +191,27 @@ Two things to know before the first deploy:
 You can also let Cloudflare build from GitHub: **Workers & Pages → Create → Connect to Git**, then
 build command `npm run build` and deploy command `npx wrangler deploy`.
 
+### Deploy from GitHub with Actions
+
+`.github/workflows/deploy.yml` builds and deploys on every push to `main`. It runs the same
+`npm run build` and `npx wrangler deploy`, so the result matches the Sites preview: same Worker,
+same API, same D1 and R2 bindings.
+
+GitHub Pages cannot host this app. It serves files only, so `/api/...`, sign-in, banners, chat and
+`/duck` would answer with the page instead of data.
+
+Set these once in **Settings → Secrets and variables → Actions**:
+
+- Secret `CLOUDFLARE_API_TOKEN` (Cloudflare token with the Workers edit template)
+- Secret `CLOUDFLARE_ACCOUNT_ID`
+- Variable `D1_DATABASE_ID` (from `npx wrangler d1 create adda-tricity`)
+- Variable `APP_ORIGIN` (your public address)
+- Optional: variable `REALTIME_SCRIPT`, variables `VITE_MAPTILER_KEY` and `VITE_GOOGLE_MAPS_KEY`
+
+Worker secrets stay in Cloudflare, not in GitHub. Run `npx wrangler secret put ADMIN_EMAILS` and
+`npx wrangler secret put MOD_CODE` once after the first deploy. Without the token the workflow
+still builds and prints a warning, then stops before the deploy step.
+
 ## Security / privacy notes
 
 - Login redirect targets are validated (`safeNext`) — no open redirect via `?next=`.

@@ -1,0 +1,72 @@
+name: Build and deploy
+
+# The site is a Worker plus static assets, so GitHub Pages alone cannot run it.
+# This workflow builds the same output the preview uses and deploys it with
+# `wrangler deploy`, which keeps the API, D1, R2 and chat in one place.
+#
+# Repository settings used here:
+#   secrets.CLOUDFLARE_API_TOKEN   API token with "Edit Cloudflare Workers"
+#   secrets.CLOUDFLARE_ACCOUNT_ID  account id from the Cloudflare dashboard
+#   vars.D1_DATABASE_ID            id printed by `wrangler d1 create adda-tricity`
+#   vars.APP_ORIGIN                public address, e.g. https://adda.example.com
+#   vars.REALTIME_SCRIPT           optional deployed realtime worker name
+#   vars.VITE_MAPTILER_KEY, vars.VITE_GOOGLE_MAPS_KEY   optional map keys
+# Without the first two the build still runs and the deploy step is skipped.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+      APP_ORIGIN_VALUE: ${{ vars.APP_ORIGIN }}
+      REALTIME_SCRIPT: ${{ vars.REALTIME_SCRIPT }}
+      VITE_MAPTILER_KEY: ${{ vars.VITE_MAPTILER_KEY }}
+      VITE_GOOGLE_MAPS_KEY: ${{ vars.VITE_GOOGLE_MAPS_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Fill the real ids into wrangler.jsonc
+        run: |
+          set -e
+          if [ -n "$D1_DATABASE_ID" ]; then
+            sed -i "s/local-adda-tricity/$D1_DATABASE_ID/" wrangler.jsonc
+          fi
+          if [ -n "$APP_ORIGIN_VALUE" ]; then
+            sed -i "s|http://127.0.0.1:8787|$APP_ORIGIN_VALUE|" wrangler.jsonc
+          fi
+          if [ -n "$REALTIME_SCRIPT" ]; then
+            sed -i "s/freebuff-sites-realtime-local/$REALTIME_SCRIPT/" wrangler.jsonc
+          fi
+          grep -n "database_id\|APP_ORIGIN\|script_name" wrangler.jsonc
+
+      - name: Build
+        run: npm run build
+
+      - name: Deploy
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: npx wrangler deploy
+
+      - name: Say why the deploy was skipped
+        if: env.CLOUDFLARE_API_TOKEN == ''
+        run: |
+          echo "::warning::No CLOUDFLARE_API_TOKEN secret, so the build ran but nothing deployed."
+          echo "Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in Settings > Secrets and variables > Actions."
