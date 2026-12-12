@@ -621,9 +621,19 @@ async function loadAccess(
     .filter(Boolean);
   /* An allowlisted address only counts when Firebase proved the address.
      Otherwise anyone could sign up with a moderator address (password
-     sign-up does not check ownership) and inherit the role. */
-  const allowlisted =
-    !!email && emailVerified && listed.includes(email.toLowerCase());
+     sign-up does not check ownership) and inherit the role. A stored account
+     for the same address also counts: Firebase refuses a second sign-up for
+     an address that already has an account, so nobody else can claim it.
+     Each sign-in runs rememberUser, which keeps that row up to date. */
+  let proved = !!email && emailVerified;
+  if (!proved && email && listed.includes(email.toLowerCase())) {
+    const known = await env.DB
+      .prepare("SELECT email_ok FROM users WHERE lower(email) = ? LIMIT 1")
+      .bind(email.toLowerCase())
+      .first<{ email_ok: number }>();
+    proved = !!known;
+  }
+  const allowlisted = proved && listed.includes(email!.toLowerCase());
   /* A moderator row can sit under an older sign-in id (for example after
      moving from Google to email sign-in). When Firebase proved the address,
      that same address also opens the role it already holds. */
