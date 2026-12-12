@@ -147,6 +147,50 @@ The site is deployed with the Sites manifest `freebuff.sites.json` (Worker entry
 is public client configuration — restrict the API key to your domains in Google Cloud Console and
 keep the authorized-domains list in Firebase Authentication up to date.
 
+### Deploy to your own Cloudflare account
+
+Everything the build needs is in this repo: `src/`, `server/worker.ts`, `freebuff-realtime/`
+(the chat needs two of its files), `public/`, the configs and `package-lock.json`.
+
+1. Sign in once: `npx wrangler login`
+2. Make the database, then copy its id into `wrangler.jsonc`
+   (`d1_databases[0].database_id`, in place of `local-adda-tricity`):
+
+   ```sh
+   npx wrangler d1 create adda-tricity
+   ```
+
+3. Make the cover bucket: `npx wrangler r2 bucket create adda-covers`
+4. Set `APP_ORIGIN` in `wrangler.jsonc` to the real address, for example
+   `https://adda.example.com`.
+5. Add the server secrets (never in the repo):
+
+   ```sh
+   npx wrangler secret put ADMIN_EMAILS   # comma separated moderator emails
+   npx wrangler secret put RESEND_API_KEY # only for organiser email
+   npx wrangler secret put EMAIL_FROM     # only for organiser email
+   ```
+
+6. Put the browser keys in `.env` **before** the build, because the build writes them into the
+   browser code: `VITE_GOOGLE_MAPS_KEY`, `VITE_MAPTILER_KEY`. Without them the map uses
+   OpenStreetMap tiles.
+7. `npm ci && npm run build && npx wrangler deploy`
+
+The tables are made on the first API call, so you do not run a migration by hand.
+
+Two things to know before the first deploy:
+
+- **Chat needs a realtime helper.** `wrangler.jsonc` binds `REALTIME` to the worker
+  `freebuff-sites-realtime-local`, which exists only on this computer. On your own account,
+  deploy `freebuff-realtime/wrangler.jsonc` under your own name first and put that name in
+  `script_name`. Without it, the room chat answers "Realtime not available" and the rest of the
+  site works.
+- **Sign-in.** Keep the new address in the Firebase Authentication authorized-domains list, and
+  add it to the key restrictions in Google Cloud Console.
+
+You can also let Cloudflare build from GitHub: **Workers & Pages → Create → Connect to Git**, then
+build command `npm run build` and deploy command `npx wrangler deploy`.
+
 ## Security / privacy notes
 
 - Login redirect targets are validated (`safeNext`) — no open redirect via `?next=`.
