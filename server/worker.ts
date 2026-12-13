@@ -91,7 +91,8 @@ interface Env {
   };
   FREEBUFF_CLIENT_ID: string;
   FREEBUFF_ISSUER?: string;
-  APP_ORIGIN: string;
+  /** public address; optional — the serving host is used when it is absent */
+  APP_ORIGIN?: string;
   /** comma-separated moderator emails (set as a Sites secret, never a var) */
   ADMIN_EMAILS?: string;
   /** one shared code that lifts a signed-in account to the admin role */
@@ -160,8 +161,12 @@ interface ChatRow {
 }
 
 /* ---------------- setup ---------------- */
-let auth: FreebuffAuth | undefined;
-let app: ((request: Request, env: Env) => Promise<Response>) | undefined;
+/* One wrapped app per host name. The worker answers on the preview address and
+   on any address added in front of it (workers.dev, a custom domain), and the
+   sign-in callback, cookies and origin checks must follow the address the
+   browser used — otherwise the moderator console rejects its own POSTs. */
+const apps = new Map<string, (request: Request, env: Env) => Promise<Response>>();
+const auths = new Map<string, FreebuffAuth>();
 let schemaReady: Promise<void> | undefined;
 
 const json = (value: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -598,7 +603,15 @@ const colorFor = (sub: string) => {
   return COLORS[h % COLORS.length];
 };
 
-const sameOrigin = (request: Request, env: Env) => isSameOriginRequest(request, env.APP_ORIGIN);
+/** The address that answered this request. `APP_ORIGIN` wins when it is set;
+    otherwise the serving host is used, so a deploy needs no extra config. */
+const appOrigin = (request: Request, env: Env) =>
+  (env.APP_ORIGIN ?? "").trim().replace(/\/$/, "") || new URL(request.url).origin;
+
+/* Same-origin means the host that served this request, or the configured one. */
+const sameOrigin = (request: Request, env: Env) =>
+  isSameOriginRequest(request, new URL(request.url).origin) ||
+  (Boolean(env.APP_ORIGIN?.trim()) && isSameOriginRequest(request, appOrigin(request, env)));
 
 /* ---------------- access, throttling, audit ---------------- */
 interface Access {
@@ -1246,7 +1259,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
   /* ---- GET /api/email/stop?t=<key>[&on=1]: one click from an email ---- */
   if (path === "/api/email/stop") {
-    const origin = env.APP_ORIGIN.replace(/\/$/, "");
+    const origin = appOrigin(request, env);
     const token = (url.searchParams.get("t") ?? "").trim();
     const backOn = url.searchParams.get("on") === "1";
     if (!/^[a-f0-9]{32,64}$/.test(token))
@@ -1284,7 +1297,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     console.error("firebase token rejected", err);
     return json({ error: "Your session expired — sign in again" }, 401);
   }
-  if (!user) user = await auth!.getUser(request);
+  if (!user) user = await auths.get(new URL(request.url).origin)?.getUser(request) ?? null;
   if (user) {
     await rememberUser(env, user);
     const access = await loadAccess(env, user.sub, user.email, user.emailVerified);
@@ -1680,7 +1693,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       dateStyle: "medium",
       timeStyle: "short",
     });
-    const origin = env.APP_ORIGIN.replace(/\/$/, "");
+    const origin = appOrigin(request, env);
     const link = `${origin}/events/${id}`;
     const mailFor = (token: string) =>
       `Hi,\n\n${message}\n\n` +
@@ -2452,7 +2465,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const ticket = await createRealtimeTicket(env, {
         room,
         userId: user.sub,
-        origin: env.APP_ORIGIN,
+        origin: new URL(request.url).origin,
         publish: false,
         presence: true,
       });
@@ -2466,22 +2479,30 @@ async function handle(request: Request, env: Env): Promise<Response> {
   return json({ error: "Not found" }, 404);
 }
 
+function appFor(env: Env, origin: string) {
+  const cached = apps.get(origin);
+  if (cached) return cached;
+  const auth = createFreebuffAuth({
+    clientId: env.FREEBUFF_CLIENT_ID,
+    issuer: env.FREEBUFF_ISSUER,
+    baseUrl: origin,
+    allowInsecureLocalhost: origin.startsWith("http://127.0.0.1") || origin.startsWith("http://localhost"),
+  });
+  const app = auth.wrap(async (request: Request, env: Env) => {
+    try {
+      return await handle(request, env);
+    } catch (err) {
+      console.error("unhandled api error", err);
+      return json({ error: "Something went wrong on the server — try again" }, 500);
+    }
+  });
+  apps.set(origin, app);
+  auths.set(origin, auth);
+  return app;
+}
+
 export default {
   fetch(request: Request, env: Env): Promise<Response> {
-    auth ??= createFreebuffAuth({
-      clientId: env.FREEBUFF_CLIENT_ID,
-      issuer: env.FREEBUFF_ISSUER,
-      baseUrl: env.APP_ORIGIN,
-      allowInsecureLocalhost: env.APP_ORIGIN.startsWith("http://127.0.0.1") || env.APP_ORIGIN.startsWith("http://localhost"),
-    });
-    app ??= auth.wrap(async (request: Request, env: Env) => {
-      try {
-        return await handle(request, env);
-      } catch (err) {
-        console.error("unhandled api error", err);
-        return json({ error: "Something went wrong on the server — try again" }, 500);
-      }
-    });
-    return app(request, env);
+    return appFor(env, new URL(request.url).origin)(request, env);
   },
 };
