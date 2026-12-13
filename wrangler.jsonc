@@ -1,47 +1,47 @@
 {
-  "name": "adda-tricity",
-  "main": "dist-worker/worker.js",
-  "compatibility_date": "2026-10-01",
-  "dev": {
-    "ip": "127.0.0.1",
-    "port": 8787
-  },
-  "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS",
-    "run_worker_first": true,
-    "not_found_handling": "single-page-application"
-  },
-  "r2_buckets": [
-    {
-      "binding": "FILES",
-      "bucket_name": "adda-covers"
-    }
-  ],
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "adda-tricity",
-      "database_id": "local-adda-tricity"
-    }
-  ],
-  "durable_objects": {
-    "bindings": [
-      {
-        "name": "REALTIME",
-        "class_name": "FreebuffRealtime",
-        "script_name": "freebuff-sites-realtime-local"
-      }
-    ]
-  },
-  "vars": {
-    "FREEBUFF_CLIENT_ID": "058262a7-534e-41c3-8094-3a8527b758da",
-    "FREEBUFF_ISSUER": "https://freebuff.com/oidc",
-    "APP_ORIGIN": "http://127.0.0.1:8787",
-    // Optional SEO integrations — leave empty to switch them off.
-    // GOOGLE_SITE_VERIFICATION: the "content" value from Search Console's HTML tag.
-    // GA_MEASUREMENT_ID: GA4 id (G-XXXXXXX); also enables SPA pageview tracking.
-    "GOOGLE_SITE_VERIFICATION": "",
-    "GA_MEASUREMENT_ID": ""
-  }
+	"name": "adda-tricity",
+	"main": "dist-worker/worker.js",
+	"compatibility_date": "2026-10-01",
+	"dev": {
+		"ip": "127.0.0.1",
+		"port": 8787
+	},
+	"assets": {
+		"directory": "./dist",
+		"binding": "ASSETS",
+		"run_worker_first": true,
+		"not_found_handling": "single-page-application"
+	},
+	// Cover uploads need an R2 bucket named adda-covers. R2 must be switched on
+	// in the Cloudflare dashboard first; until then this binding stays off and
+	// uploads answer "not configured".
+	// "r2_buckets": [
+	// 	{ "binding": "FILES", "bucket_name": "adda-covers" }
+	// ],
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "adda-tricity",
+			"database_id": "985c95bc-600a-4797-bfa8-fb2ba46ea227"
+		}
+	],
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "REALTIME",
+				"class_name": "FreebuffRealtime",
+				"script_name": "freebuff-sites-realtime-local"
+			}
+		]
+	},
+	"vars": {
+		"FREEBUFF_CLIENT_ID": "058262a7-534e-41c3-8094-3a8527b758da",
+		"FREEBUFF_ISSUER": "https://freebuff.com/oidc",
+		"APP_ORIGIN": "https://adda-tricity.email14627.workers.dev",
+		// Optional SEO integrations — leave empty to switch them off.
+		// GOOGLE_SITE_VERIFICATION: the "content" value from Search Console's HTML tag.
+		// GA_MEASUREMENT_ID: GA4 id (G-XXXXXXX); also enables SPA pageview tracking.
+		"GOOGLE_SITE_VERIFICATION": "",
+		"GA_MEASUREMENT_ID": ""
+	}
 }

@@ -4,12 +4,12 @@ import { catOf, type AppEvent } from "../data";
 /* Google Maps JavaScript API — free for the first 10,000 map loads a month.
    It only works with a Google Cloud key, so the site falls back to the
    OpenStreetMap map when VITE_GOOGLE_MAPS_KEY is empty. */
-const G_KEY = (((import.meta as any).env?.VITE_GOOGLE_MAPS_KEY as string | undefined) ?? "").trim();
+export const G_KEY = (((import.meta as any).env?.VITE_GOOGLE_MAPS_KEY as string | undefined) ?? "").trim();
 export const USING_GOOGLE = G_KEY.length > 0;
 
 /* keep the board on the Tricity — you can't drift off into Punjab */
-const TRICITY = { north: 31.0, south: 30.46, east: 77.06, west: 76.45 };
-const CENTRE = { lat: 30.7235, lng: 76.79 };
+export const TRICITY = { north: 31.0, south: 30.46, east: 77.06, west: 76.45 };
+export const CENTRE = { lat: 30.7235, lng: 76.79 };
 
 type G = any;
 type Props = {
@@ -25,7 +25,7 @@ type Props = {
 let apiPromise: Promise<G> | null = null;
 
 /* load the script once, for every map on the page */
-function loadApi(key: string): Promise<G> {
+export function loadGoogleMaps(key: string): Promise<G> {
   if (apiPromise) return apiPromise;
   apiPromise = new Promise<G>((resolve, reject) => {
     const w = window as any;
@@ -102,7 +102,7 @@ export function GoogleEventMap({
     const el = elRef.current;
     if (!el) return;
 
-    loadApi(G_KEY)
+    loadGoogleMaps(G_KEY)
       .then((g) => {
         if (dead || !el) return;
         /* a fresh child node each mount — Google refuses to start twice on one

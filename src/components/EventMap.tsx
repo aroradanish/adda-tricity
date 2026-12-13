@@ -10,23 +10,16 @@ const LANDMARK_ZOOM = 14;
 const LANDMARK_LABEL_ZOOM = 15;
 const CLUSTER_CELL = 66; // px at the current zoom before markers get grouped
 
-const MT_KEY = ((import.meta.env.VITE_MAPTILER_KEY as string | undefined) ?? "").trim();
-const USING_MAPTILER = MT_KEY.length > 0;
-
 /* a quiet, low-contrast basemap — the pins carry the colour */
 const TILES = (dark: boolean) =>
-  USING_MAPTILER
-    ? `https://api.maptiler.com/maps/basic-v2${dark ? "-dark" : ""}/256/{z}/{x}/{y}.png?key=${MT_KEY}`
-    : `https://{s}.basemaps.cartocdn.com/${dark ? "dark_all" : "light_all"}/{z}/{x}/{y}{r}.png`;
+  `https://{s}.basemaps.cartocdn.com/${dark ? "dark_all" : "light_all"}/{z}/{x}/{y}{r}.png`;
 
 const isDark = () =>
   typeof document !== "undefined" && document.documentElement.classList.contains("dark");
 
 /* keep the board on the Tricity — you can't drift off into Punjab */
 const TRICITY_BOUNDS = L.latLngBounds([30.46, 76.45], [31.0, 77.06]);
-const TILE_ATTR = USING_MAPTILER
-  ? '© <a href="https://maptiler.com/copyright/">MapTiler</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-  : "&copy; OpenStreetMap &copy; CARTO";
+const TILE_ATTR = "&copy; OpenStreetMap &copy; CARTO";
 
 interface Props {
   events: AppEvent[];
@@ -116,7 +109,7 @@ export function EventMap({
     map.attributionControl.setPrefix(false);
 
     const tiles = L.tileLayer(TILES(isDark()), {
-      subdomains: USING_MAPTILER ? "abc" : "abcd",
+      subdomains: "abcd",
       maxZoom: 18,
       attribution: TILE_ATTR,
     }).addTo(map);

@@ -10,7 +10,7 @@ name: Build and deploy
 #   vars.D1_DATABASE_ID            id printed by `wrangler d1 create adda-tricity`
 #   vars.APP_ORIGIN                public address, e.g. https://adda.example.com
 #   vars.REALTIME_SCRIPT           optional deployed realtime worker name
-#   vars.VITE_MAPTILER_KEY, vars.VITE_GOOGLE_MAPS_KEY   optional map keys
+#   vars.VITE_GOOGLE_MAPS_KEY      optional Google Maps key for the browser
 # Without the first two the build still runs and the deploy step is skipped.
 
 on:

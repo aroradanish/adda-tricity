@@ -1,16 +1,15 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useEffect, useRef, useState } from "react";
+import { G_KEY, loadGoogleMaps, TRICITY, USING_GOOGLE } from "./GoogleEventMap";
 
-const MT_KEY = ((import.meta.env.VITE_MAPTILER_KEY as string | undefined) ?? "").trim();
+/* Google Maps draws the picker when VITE_GOOGLE_MAPS_KEY is set (free for the
+   first 10,000 map loads a month). Without a key the picker falls back to
+   OpenStreetMap tiles, so the form never breaks. */
 const TILES = (dark: boolean) =>
-  MT_KEY
-    ? `https://api.maptiler.com/maps/basic-v2${dark ? "-dark" : ""}/256/{z}/{x}/{y}.png?key=${MT_KEY}`
-    : `https://{s}.basemaps.cartocdn.com/${dark ? "dark_all" : "light_all"}/{z}/{x}/{y}{r}.png`;
+  `https://{s}.basemaps.cartocdn.com/${dark ? "dark_all" : "light_all"}/{z}/{x}/{y}{r}.png`;
 const isDark = () => document.documentElement.classList.contains("dark");
-const ATTR = MT_KEY
-  ? '© <a href="https://maptiler.com/copyright/">MapTiler</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-  : "&copy; OpenStreetMap &copy; CARTO";
+const ATTR = "&copy; OpenStreetMap &copy; CARTO";
 
 interface Props {
   lat: number;
@@ -20,16 +19,53 @@ interface Props {
 }
 
 /** Click (or drag the pin) to put the venue exactly where it is. */
-export function VenuePicker({ lat, lng, onChange, height = 260 }: Props) {
-  const elRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const markerRef = useRef<L.Marker | null>(null);
-  const changeRef = useRef(onChange);
-  changeRef.current = onChange;
-  const [msg, setMsg] = useState("");
+export function VenuePicker(props: Props) {
+  return USING_GOOGLE ? <GoogleVenuePicker {...props} /> : <LeafletVenuePicker {...props} />;
+}
 
-  /* Asks the browser only when tapped, then moves the pin. The position is
-     used here and calls onChange — it is not stored anywhere else. */
+/* the box, the locate button and the message are the same for both maps */
+function Frame({
+  height,
+  locate,
+  msg,
+  children,
+}: {
+  height: number;
+  locate: () => void;
+  msg: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      style={{ height }}
+      className="relative z-0 overflow-hidden rounded-2xl border-[2.5px] border-ink"
+    >
+      {children}
+
+      <button
+        type="button"
+        onClick={locate}
+        title="Ask the browser for your position and move the pin there"
+        className="absolute right-2 bottom-2 z-[800] rounded-full border-2 border-ink bg-card px-3 py-1 font-mono text-[10px] font-bold"
+        style={{ boxShadow: "2px 2px 0 var(--hard)" }}
+      >
+        📍 use my location
+      </button>
+
+      {msg && (
+        <p className="absolute top-2 left-2 z-[800] max-w-[calc(100%-1rem)] rounded-xl border-2 border-ink bg-sun px-2 py-1 font-mono text-[10px] font-bold text-ink">
+          {msg}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/* permission is asked only on tap; the spot is used here and nowhere else */
+function useLocate(onFix: (lat: number, lng: number) => void) {
+  const [msg, setMsg] = useState("");
+  const fixRef = useRef(onFix);
+  fixRef.current = onFix;
   const locate = () => {
     if (!navigator.geolocation) {
       setMsg("This browser cannot share a location");
@@ -38,14 +74,9 @@ export function VenuePicker({ lat, lng, onChange, height = 260 }: Props) {
     setMsg("finding you…");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const map = mapRef.current;
-        const marker = markerRef.current;
-        if (!map || !marker) return;
         const nextLat = Number(pos.coords.latitude.toFixed(6));
         const nextLng = Number(pos.coords.longitude.toFixed(6));
-        marker.setLatLng([nextLat, nextLng]);
-        map.setView([nextLat, nextLng], Math.max(map.getZoom(), 15), { animate: true });
-        changeRef.current(nextLat, nextLng);
+        fixRef.current(nextLat, nextLng);
         setMsg("Pin moved to you — drag it to the exact spot");
         window.setTimeout(() => setMsg(""), 5000);
       },
@@ -56,15 +87,158 @@ export function VenuePicker({ lat, lng, onChange, height = 260 }: Props) {
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 60_000 },
     );
   };
+  return { msg, locate };
+}
+
+function GoogleVenuePicker({ lat, lng, onChange, height = 260 }: Props) {
+  const elRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<any>(null);
+  const markerRef = useRef<any>(null);
+  const [failed, setFailed] = useState(false);
+  const changeRef = useRef(onChange);
+  changeRef.current = onChange;
+  const latRef = useRef(lat);
+  const lngRef = useRef(lng);
+  latRef.current = lat;
+  lngRef.current = lng;
+
+  const moveTo = (nextLat: number, nextLng: number) => {
+    const map = mapRef.current;
+    const marker = markerRef.current;
+    if (!map || !marker) return;
+    marker.position = { lat: nextLat, lng: nextLng };
+    map.setView({ lat: nextLat, lng: nextLng }, Math.max(map.getZoom(), 15));
+    changeRef.current(nextLat, nextLng);
+  };
+
+  const { msg, locate } = useLocate(moveTo);
+
+  useEffect(() => {
+    let dead = false;
+    const el = elRef.current;
+    if (!el) return;
+
+    loadGoogleMaps(G_KEY)
+      .then((g) => {
+        if (dead) return;
+        /* a fresh child node each mount — Google refuses to start twice on one */
+        const host = document.createElement("div");
+        host.style.cssText = "width:100%;height:100%";
+        el.appendChild(host);
+        const map = new g.maps.Map(host, {
+          mapId: "DEMO_MAP_ID",
+          center: { lat: latRef.current, lng: lngRef.current },
+          zoom: 14,
+          disableDefaultUI: true,
+          zoomControl: true,
+          clickableIcons: false,
+          gestureHandling: "cooperative",
+          restriction: { latLngBounds: TRICITY, strictBounds: false },
+        });
+        mapRef.current = map;
+
+        /* the pin you can drag, with the same look as the board pins */
+        const pin = document.createElement("span");
+        pin.className = "pin is-active";
+        pin.textContent = "📍";
+        const marker = new g.maps.marker.AdvancedMarkerElement({
+          map,
+          position: { lat: latRef.current, lng: lngRef.current },
+          content: pin,
+          title: "Drag me to the exact venue",
+          gmpDraggable: true,
+        });
+        markerRef.current = marker;
+
+        marker.addListener("dragend", () => {
+          const at = marker.position;
+          if (!at) return;
+          changeRef.current(Number(at.lat.toFixed(6)), Number(at.lng.toFixed(6)));
+        });
+        map.addListener("click", (e: any) => {
+          if (!e.latLng) return;
+          const nextLat = Number(e.latLng.lat().toFixed(6));
+          const nextLng = Number(e.latLng.lng().toFixed(6));
+          marker.position = { lat: nextLat, lng: nextLng };
+          changeRef.current(nextLat, nextLng);
+        });
+      })
+      .catch(() => {
+        if (!dead) setFailed(true);
+      });
+
+    return () => {
+      dead = true;
+      markerRef.current = null;
+      mapRef.current = null;
+      if (el) el.replaceChildren();
+    };
+  }, []);
+
+  /* keep the pin in sync when a city preset moves it */
+  useEffect(() => {
+    const marker = markerRef.current;
+    const map = mapRef.current;
+    if (!marker || !map) return;
+    const at = marker.position;
+    if (at && Math.abs(at.lat - lat) < 1e-6 && Math.abs(at.lng - lng) < 1e-6) return;
+    marker.position = { lat, lng };
+    map.setView({ lat, lng }, Math.max(map.getZoom(), 13));
+  }, [lat, lng]);
+
+  if (failed) {
+    return (
+      <div
+        style={{ height }}
+        className="grid place-items-center rounded-2xl border-[2.5px] border-ink bg-paper2 p-4"
+      >
+        <p className="max-w-[300px] text-center text-xs text-inksoft">
+          The Google map did not load. Check the key and that it is allowed on this web address.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <Frame height={height} locate={locate} msg={msg}>
+      <div
+        ref={elRef}
+        className="h-full w-full"
+        aria-label="Venue location picker map"
+      />
+    </Frame>
+  );
+}
+
+function LeafletVenuePicker({ lat, lng, onChange, height = 260 }: Props) {
+  const elRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const markerRef = useRef<L.Marker | null>(null);
+  const changeRef = useRef(onChange);
+  changeRef.current = onChange;
+
+  const moveTo = (nextLat: number, nextLng: number) => {
+    const map = mapRef.current;
+    const marker = markerRef.current;
+    if (!map || !marker) return;
+    marker.setLatLng([nextLat, nextLng]);
+    map.setView([nextLat, nextLng], Math.max(map.getZoom(), 15), { animate: true });
+    changeRef.current(nextLat, nextLng);
+  };
+
+  const { msg, locate } = useLocate(moveTo);
 
   useEffect(() => {
     const el = elRef.current;
     if (!el || mapRef.current) return;
     /* zooming out to 9 keeps the whole Tricity (and Kasauli/Morni) reachable */
-    const map = L.map(el, { zoomControl: true, scrollWheelZoom: false, minZoom: 9 }).setView([lat, lng], 14);
+    const map = L.map(el, { zoomControl: true, scrollWheelZoom: false, minZoom: 9 }).setView(
+      [lat, lng],
+      14,
+    );
     map.attributionControl.setPrefix(false);
     const tiles = L.tileLayer(TILES(isDark()), {
-      subdomains: MT_KEY ? "abc" : "abcd",
+      subdomains: "abcd",
       maxZoom: 18,
       attribution: ATTR,
     }).addTo(map);
@@ -115,27 +289,8 @@ export function VenuePicker({ lat, lng, onChange, height = 260 }: Props) {
   }, [lat, lng]);
 
   return (
-    <div
-      style={{ height }}
-      className="relative z-0 overflow-hidden rounded-2xl border-[2.5px] border-ink"
-    >
+    <Frame height={height} locate={locate} msg={msg}>
       <div ref={elRef} className="h-full w-full" aria-label="Venue location picker map" />
-
-      <button
-        type="button"
-        onClick={locate}
-        title="Ask the browser for your position and move the pin there"
-        className="absolute right-2 bottom-2 z-[800] rounded-full border-2 border-ink bg-card px-3 py-1 font-mono text-[10px] font-bold"
-        style={{ boxShadow: "2px 2px 0 var(--hard)" }}
-      >
-        📍 use my location
-      </button>
-
-      {msg && (
-        <p className="absolute top-2 left-2 z-[800] max-w-[calc(100%-1rem)] rounded-xl border-2 border-ink bg-sun px-2 py-1 font-mono text-[10px] font-bold text-ink">
-          {msg}
-        </p>
-      )}
-    </div>
+    </Frame>
   );
 }

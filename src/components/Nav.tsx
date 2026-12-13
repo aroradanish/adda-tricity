@@ -256,7 +256,7 @@ export function Footer() {
       <div className="relative border-t border-paper/15 px-4 py-4 text-center font-mono text-[11px] leading-relaxed text-chalk/75">
         early pilot · {events.filter((e) => e.status !== "cancelled").length} live events · paid
         placements are marked as promoted · map routes are suggested previews, not live tracking ·
-        tiles © MapTiler © OpenStreetMap contributors
+        map data © OpenStreetMap contributors · Google Maps
       </div>
     </footer>
   );
