@@ -7,6 +7,49 @@ import { catOf, type AppEvent } from "../data";
 export const G_KEY = (((import.meta as any).env?.VITE_GOOGLE_MAPS_KEY as string | undefined) ?? "").trim();
 export const USING_GOOGLE = G_KEY.length > 0;
 
+/* Google reports a missing key, a blocked address or a switched-off API through
+   window.gm_authFailure. The board then hands itself back to the
+   OpenStreetMap tiles, so a bad key never leaves an empty grey box. */
+let googleBroken = false;
+const brokenSubs = new Set<() => void>();
+
+export function googleMapsBroken(): boolean {
+  return googleBroken;
+}
+
+/** Subscribe to the refused-key state; for React's useSyncExternalStore. */
+export function subscribeGoogleBroken(cb: () => void): () => void {
+  brokenSubs.add(cb);
+  return () => {
+    brokenSubs.delete(cb);
+  };
+}
+
+export function onGoogleBroken(cb: () => void): () => void {
+  return subscribeGoogleBroken(cb);
+}
+
+export function markGoogleBroken(): void {
+  if (googleBroken) return;
+  googleBroken = true;
+  apiPromise = null;
+  for (const cb of brokenSubs) cb();
+}
+
+if (typeof window !== "undefined") {
+  (window as any).gm_authFailure = () => markGoogleBroken();
+  /* A switched-off API, an unbilled project or a blocked key reach the page as
+     a thrown "Google Maps JavaScript API error", not as gm_authFailure. */
+  const watch = (text: string) => {
+    if (/Google Maps JavaScript API error/i.test(text)) markGoogleBroken();
+  };
+  window.addEventListener("error", (event) => watch(`${event.message ?? ""}`));
+  window.addEventListener("unhandledrejection", (event) => {
+    const reason = (event as PromiseRejectionEvent).reason as { message?: string } | undefined;
+    watch(`${reason?.message ?? reason ?? ""}`);
+  });
+}
+
 /* keep the board on the Tricity — you can't drift off into Punjab */
 export const TRICITY = { north: 31.0, south: 30.46, east: 77.06, west: 76.45 };
 export const CENTRE = { lat: 30.7235, lng: 76.79 };
@@ -48,6 +91,7 @@ export function loadGoogleMaps(key: string): Promise<G> {
     document.head.appendChild(s);
   }).catch((err) => {
     apiPromise = null;
+    markGoogleBroken();
     throw err;
   });
   return apiPromise;
@@ -131,8 +175,18 @@ export function GoogleEventMap({
         map.addListener("click", () => pickRef.current?.(""));
         fitAll(g, map);
         setStatus("ok");
+        /* a map that never paints keeps the board empty; after 8 s of silence
+           hand the board to the OpenStreetMap tiles */
+        let painted = false;
+        map.addListener("tilesloaded", () => {
+          painted = true;
+        });
+        window.setTimeout(() => {
+          if (!painted && !dead) markGoogleBroken();
+        }, 8000);
       })
       .catch(() => {
+        markGoogleBroken();
         if (!dead) setStatus("error");
       });
 

@@ -2,7 +2,7 @@
 
 Find and create house parties, long drives, meetups and weekend plans across **Chandigarh, Mohali and
 Panchkula**. React + Vite front end, a Cloudflare Worker API, D1 for persistence, R2 for cover
-photos, Firebase Auth for Google/email sign-in, Google Maps for the map (CARTO/OpenStreetMap
+photos, Firebase Auth for Google/email sign-in, Google Maps for the map (OpenStreetMap
 tiles when no Google key is set).
 
 Live preview: https://site-5d7fd1cc99f64fe784d4b254c840ebe6.freebuff.page
@@ -127,7 +127,7 @@ Moderator: `GET /api/admin/overview`, `POST /api/admin/verify`, `POST /api/admin
 
 ```sh
 npm install
-cp .env.example .env        # add your Google Maps key (optional; falls back to CARTO tiles)
+cp .env.example .env        # add your Google Maps key (optional; falls back to OpenStreetMap tiles)
 npm run dev                  # Vite on http://127.0.0.1:5173 (demo mode, no backend)
 ```
 
@@ -152,10 +152,9 @@ keep the authorized-domains list in Firebase Authentication up to date.
 
 The live deploy of this account is `https://adda-tricity.email14627.workers.dev` (account
 `b0848122adfb89bd3fb5aef2ca583473`, D1 `adda-tricity` = `985c95bc-600a-4797-bfa8-fb2ba46ea227`,
-realtime helper `freebuff-sites-realtime-local`). Two things are still off there: the R2 binding is
-commented out in `wrangler.jsonc` because R2 is not switched on in that account, so cover uploads
-answer "not configured"; and the address must be added to the Firebase authorized domains before
-Google sign-in works.
+realtime helper `freebuff-sites-realtime-local`). Cover uploads work there without R2: the worker
+keeps the image bytes in D1 until an R2 bucket is bound. The address must be added to the Firebase
+authorized domains before Google sign-in works.
 
 Everything the build needs is in this repo: `src/`, `server/worker.ts`, `freebuff-realtime/`
 (the chat needs two of its files), `public/`, the configs and `package-lock.json`.
@@ -180,9 +179,11 @@ Everything the build needs is in this repo: `src/`, `server/worker.ts`, `freebuf
    ```
 
 6. Put the browser key in `.env` **before** the build, because the build writes it into the
-   browser code: `VITE_GOOGLE_MAPS_KEY`. Without it the map uses CARTO/OpenStreetMap tiles.
+   browser code: `VITE_GOOGLE_MAPS_KEY`. Without it the map uses OpenStreetMap tiles.
    Google gives 10,000 map loads a month free; the key needs a billing account on file and a
-   restriction to your own web addresses.
+   restriction to your own web addresses. If Google refuses the key (bad key, blocked address,
+   `Maps JavaScript API` not enabled), the board and the venue picker fall back to the
+   OpenStreetMap tiles on their own instead of showing an empty box.
 7. `npm ci && npm run build && npx wrangler deploy`
 
 The tables are made on the first API call, so you do not run a migration by hand.
@@ -231,6 +232,8 @@ still builds and prints a warning, then stops before the deploy step.
 - State-changing requests require a same-origin request; every query uses bound parameters.
 - Feedback, chat, reports and top-ups are rate limited in D1.
 - Cover uploads are size/type checked, quota'd per account (20/day) and served with `nosniff`.
+- Cover bytes go to R2 when the `FILES` bucket is bound, and to the D1 `files` table when it is not
+  (D1 rows hold about 1 MB, so the browser shrinks a cover to fit).
 
 ## Known limitations / next steps
 
@@ -238,8 +241,8 @@ still builds and prints a warning, then stops before the deploy step.
   so there is no checkout and nothing is charged (needed before charging for boosts or ticketing;
   do it server-side with signed webhooks and a ledger).
 - Tickets are counted registrations, not QR check-ins; occupancy is not tracked per entry/exit.
-- Maps use Google Maps when `VITE_GOOGLE_MAPS_KEY` is set, and CARTO/OpenStreetMap tiles
-  otherwise. The venue picker in the plan form uses the same map.
+- Maps use Google Maps when `VITE_GOOGLE_MAPS_KEY` is set and Google accepts the key, and
+  OpenStreetMap tiles otherwise. The venue picker in the plan form uses the same map.
 - Instagram reach is self-reported by the organiser; there is no Instagram API connection.
 - Roadmap: QR check-in, attendee notifications by email/push, weather alerts, and a human-reviewed
   risk checklist for large events.

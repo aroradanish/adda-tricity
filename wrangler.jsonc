@@ -12,9 +12,9 @@
 		"run_worker_first": true,
 		"not_found_handling": "single-page-application"
 	},
-	// Cover uploads need an R2 bucket named adda-covers. R2 must be switched on
-	// in the Cloudflare dashboard first; until then this binding stays off and
-	// uploads answer "not configured".
+	// Cover uploads go to an R2 bucket named adda-covers once R2 is switched on
+	// in the Cloudflare dashboard. Without this binding the worker keeps the
+	// cover images in D1, so uploads still work.
 	// "r2_buckets": [
 	// 	{ "binding": "FILES", "bucket_name": "adda-covers" }
 	// ],

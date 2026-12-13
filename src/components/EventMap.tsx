@@ -1,25 +1,34 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { catOf, type AppEvent } from "../data";
 import { distanceM, fmtDistance, LANDMARK_META, LANDMARKS, type Landmark } from "../landmarks";
-import { GoogleEventMap, USING_GOOGLE } from "./GoogleEventMap";
+import {
+  GoogleEventMap,
+  googleMapsBroken,
+  subscribeGoogleBroken,
+  USING_GOOGLE,
+} from "./GoogleEventMap";
 
 /* landmarks only appear once you've zoomed in this far, so the board stays a board */
 const LANDMARK_ZOOM = 14;
 const LANDMARK_LABEL_ZOOM = 15;
 const CLUSTER_CELL = 66; // px at the current zoom before markers get grouped
 
-/* a quiet, low-contrast basemap — the pins carry the colour */
-const TILES = (dark: boolean) =>
-  `https://{s}.basemaps.cartocdn.com/${dark ? "dark_all" : "light_all"}/{z}/{x}/{y}{r}.png`;
+/* A quiet basemap — the pins carry the colour. OpenStreetMap tiles need no key
+   and no account. (CARTO now answers keyless requests with "API KEY REQUIRED"
+   tiles, so it is no longer used.) */
+const TILES = () => "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+/* the one basemap is light, so dark mode dims it instead of blinding you */
+const TILE_FILTER = "invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9)";
 
 const isDark = () =>
   typeof document !== "undefined" && document.documentElement.classList.contains("dark");
 
 /* keep the board on the Tricity — you can't drift off into Punjab */
 const TRICITY_BOUNDS = L.latLngBounds([30.46, 76.45], [31.0, 77.06]);
-const TILE_ATTR = "&copy; OpenStreetMap &copy; CARTO";
+const TILE_ATTR =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 interface Props {
   events: AppEvent[];
@@ -34,7 +43,16 @@ interface Props {
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-export function EventMap({
+export function EventMap(props: Props) {
+  /* Google Maps draws the board while its key works. A key that Google refuses
+     (bad key, blocked address, API switched off) hands the board back to the
+     OpenStreetMap tiles instead of leaving an empty box. */
+  const broken = useSyncExternalStore(subscribeGoogleBroken, googleMapsBroken, () => false);
+  if (USING_GOOGLE && !broken) return <GoogleEventMap {...props} />;
+  return <LeafletEventMap {...props} />;
+}
+
+function LeafletEventMap({
   events,
   activeId,
   onPick,
@@ -43,22 +61,6 @@ export function EventMap({
   panToActive = false,
   className = "",
 }: Props) {
-  /* a Google key is set: Google Maps draws the board, this component only
-     falls back to the OpenStreetMap tiles when there is no key */
-  if (USING_GOOGLE) {
-    return (
-      <GoogleEventMap
-        events={events}
-        activeId={activeId}
-        onPick={onPick}
-        fit={fit}
-        interactive={interactive}
-        panToActive={panToActive}
-        className={className}
-      />
-    );
-  }
-
   const [wheelZoom, setWheelZoom] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [zoom, setZoom] = useState(11);
@@ -108,14 +110,17 @@ export function EventMap({
     map.setView([30.7235, 76.79], 11);
     map.attributionControl.setPrefix(false);
 
-    const tiles = L.tileLayer(TILES(isDark()), {
-      subdomains: "abcd",
-      maxZoom: 18,
+    const tiles = L.tileLayer(TILES(), {
+      maxZoom: 19,
       attribution: TILE_ATTR,
     }).addTo(map);
 
     /* follow the theme toggle instead of staying bright in dark mode */
-    const swap = () => tiles.setUrl(TILES(isDark()));
+    const swap = () => {
+      const pane = tiles.getContainer();
+      if (pane) pane.style.filter = isDark() ? TILE_FILTER : "";
+    };
+    swap();
     const themeWatch = new MutationObserver(swap);
     themeWatch.observe(document.documentElement, { attributeFilter: ["class"] });
 

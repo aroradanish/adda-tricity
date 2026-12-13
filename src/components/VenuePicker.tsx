@@ -1,15 +1,25 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { useEffect, useRef, useState } from "react";
-import { G_KEY, loadGoogleMaps, TRICITY, USING_GOOGLE } from "./GoogleEventMap";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  G_KEY,
+  googleMapsBroken,
+  loadGoogleMaps,
+  markGoogleBroken,
+  subscribeGoogleBroken,
+  TRICITY,
+  USING_GOOGLE,
+} from "./GoogleEventMap";
 
 /* Google Maps draws the picker when VITE_GOOGLE_MAPS_KEY is set (free for the
    first 10,000 map loads a month). Without a key the picker falls back to
    OpenStreetMap tiles, so the form never breaks. */
-const TILES = (dark: boolean) =>
-  `https://{s}.basemaps.cartocdn.com/${dark ? "dark_all" : "light_all"}/{z}/{x}/{y}{r}.png`;
+/* OpenStreetMap tiles need no key; CARTO now wants one, so it is not used. */
+const TILES = () => "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const isDark = () => document.documentElement.classList.contains("dark");
-const ATTR = "&copy; OpenStreetMap &copy; CARTO";
+const TILE_FILTER = "invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9)";
+const ATTR =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 interface Props {
   lat: number;
@@ -20,7 +30,10 @@ interface Props {
 
 /** Click (or drag the pin) to put the venue exactly where it is. */
 export function VenuePicker(props: Props) {
-  return USING_GOOGLE ? <GoogleVenuePicker {...props} /> : <LeafletVenuePicker {...props} />;
+  /* a refused Google key hands the picker to the OpenStreetMap tiles */
+  const broken = useSyncExternalStore(subscribeGoogleBroken, googleMapsBroken, () => false);
+  if (USING_GOOGLE && !broken) return <GoogleVenuePicker {...props} />;
+  return <LeafletVenuePicker {...props} />;
 }
 
 /* the box, the locate button and the message are the same for both maps */
@@ -164,6 +177,7 @@ function GoogleVenuePicker({ lat, lng, onChange, height = 260 }: Props) {
         });
       })
       .catch(() => {
+        markGoogleBroken();
         if (!dead) setFailed(true);
       });
 
@@ -237,12 +251,15 @@ function LeafletVenuePicker({ lat, lng, onChange, height = 260 }: Props) {
       14,
     );
     map.attributionControl.setPrefix(false);
-    const tiles = L.tileLayer(TILES(isDark()), {
-      subdomains: "abcd",
-      maxZoom: 18,
+    const tiles = L.tileLayer(TILES(), {
+      maxZoom: 19,
       attribution: ATTR,
     }).addTo(map);
-    const swap = () => tiles.setUrl(TILES(isDark()));
+    const swap = () => {
+      const pane = tiles.getContainer();
+      if (pane) pane.style.filter = isDark() ? TILE_FILTER : "";
+    };
+    swap();
     const themeWatch = new MutationObserver(swap);
     themeWatch.observe(document.documentElement, { attributeFilter: ["class"] });
 

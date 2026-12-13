@@ -16,6 +16,8 @@ export async function shrinkImage(file: File): Promise<string> {
   };
   let out = draw(1400, 0.78);
   if (out.length > 1_800_000) out = draw(1100, 0.58);
+  /* the account keeps covers in D1 when R2 is off, and a D1 row holds 1 MB */
+  if (out.length > 1_100_000) out = draw(900, 0.5);
   bitmap.close?.();
   return out;
 }

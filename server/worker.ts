@@ -314,6 +314,13 @@ const SCHEMA_STATEMENTS: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_banners_active ON banners(active, created_at)",
   `CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, window_start INTEGER NOT NULL, count INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS uploads (key TEXT PRIMARY KEY, user_sub TEXT NOT NULL, bytes INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  `CREATE TABLE IF NOT EXISTS files (
+  key TEXT PRIMARY KEY,
+  mime TEXT NOT NULL,
+  bytes INTEGER NOT NULL DEFAULT 0,
+  body BLOB NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+)`,
   "CREATE INDEX IF NOT EXISTS idx_uploads_user ON uploads(user_sub, created_at)",
   "CREATE INDEX IF NOT EXISTS idx_events_host ON events(host_sub)",
 ];
@@ -970,19 +977,47 @@ async function rememberUser(env: Env, user: AppUser): Promise<void> {
   }
 }
 
-/* Uploaded cover photos live in R2 and are served from /uploads/<key>. */
+/* Uploaded cover photos are served from /uploads/<key>. The bytes go to the R2
+   bucket when one is bound. An account without R2 keeps them in D1 instead, so
+   the upload button works on either setup. D1 holds about 1 MB in a row. */
 const UPLOAD_KEY = /^covers\/[A-Za-z0-9-]{8,64}\.(jpg|jpeg|png|webp|gif)$/;
+const UPLOAD_CACHE = "public, max-age=31536000, immutable";
+const D1_UPLOAD_B64_MAX = 1_150_000;
+
+interface StoredFile {
+  body: ReadableStream | ArrayBuffer | Uint8Array | number[];
+  mime: string;
+  cache: string;
+}
+
+async function readCover(env: Env, key: string): Promise<StoredFile | null> {
+  if (env.FILES) {
+    const obj = await env.FILES.get(key);
+    if (!obj) return null;
+    return {
+      body: obj.body,
+      mime: obj.httpMetadata?.contentType ?? "image/jpeg",
+      cache: obj.httpMetadata?.cacheControl ?? UPLOAD_CACHE,
+    };
+  }
+  const row = await env.DB.prepare("SELECT mime, body FROM files WHERE key = ?")
+    .bind(key)
+    .first<{ mime: string | null; body: ArrayBuffer | Uint8Array | number[] | null }>();
+  if (!row?.body) return null;
+  const body = row.body instanceof ArrayBuffer ? row.body : new Uint8Array(row.body as Uint8Array).buffer;
+  return { body, mime: row.mime ?? "image/jpeg", cache: UPLOAD_CACHE };
+}
+
 async function serveUpload(env: Env, key: string): Promise<Response> {
   const notFound = new Response("Not found", { status: 404 });
-  if (!env.FILES) return new Response("Uploads not configured", { status: 504 });
   if (!UPLOAD_KEY.test(key)) return notFound;
   try {
-    const obj = await env.FILES.get(key);
-    if (!obj) return notFound;
-    return new Response(obj.body, {
+    const file = await readCover(env, key);
+    if (!file) return notFound;
+    return new Response(file.body as BodyInit, {
       headers: {
-        "Content-Type": obj.httpMetadata?.contentType ?? "image/jpeg",
-        "Cache-Control": obj.httpMetadata?.cacheControl ?? "public, max-age=31536000, immutable",
+        "Content-Type": file.mime,
+        "Cache-Control": file.cache,
         "X-Content-Type-Options": "nosniff",
       },
     });
@@ -2423,14 +2458,15 @@ async function handle(request: Request, env: Env): Promise<Response> {
     });
   }
 
-  /* ---- POST /api/uploads: cover photo file -> R2 (quota + type checked) ---- */
+  /* ---- POST /api/uploads: cover photo file -> R2, or D1 when R2 is off ---- */
   if (path === "/api/uploads" && request.method === "POST") {
-    if (!env.FILES) return json({ error: "File uploads aren't configured on this environment yet" }, 503);
     const body = (await request.json().catch(() => null)) as { data?: string } | null;
     const m = /^data:(image\/(jpeg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(body?.data ?? "");
     if (!m) return json({ error: "Send an image as a base64 data URL" }, 400);
     const b64 = m[3]!;
-    if (b64.length > 2_000_000) return json({ error: "That image is too large — keep it under 1.5 MB" }, 413);
+    const cap = env.FILES ? 2_000_000 : D1_UPLOAD_B64_MAX;
+    if (b64.length > cap)
+      return json({ error: `That image is too large — keep it under ${env.FILES ? "1.5" : "0.8"} MB` }, 413);
     /* per-account quota: 20 covers a day, 120 in total */
     const daily = await env.DB.prepare(
       "SELECT COUNT(*) AS n FROM uploads WHERE user_sub = ? AND created_at >= datetime('now','-1 day')",
@@ -2443,9 +2479,15 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const mime = m[1]!;
     const ext = m[2] === "jpeg" ? "jpg" : m[2]!;
     const key = `covers/${crypto.randomUUID()}.${ext}`;
-    await env.FILES.put(key, bytes.buffer as ArrayBuffer, {
-      httpMetadata: { contentType: mime, cacheControl: "public, max-age=31536000, immutable" },
-    });
+    if (env.FILES) {
+      await env.FILES.put(key, bytes.buffer as ArrayBuffer, {
+        httpMetadata: { contentType: mime, cacheControl: UPLOAD_CACHE },
+      });
+    } else {
+      await env.DB.prepare("INSERT INTO files (key, mime, bytes, body) VALUES (?,?,?,?)")
+        .bind(key, mime, bytes.byteLength, bytes)
+        .run();
+    }
     await env.DB.prepare("INSERT INTO uploads (key, user_sub, bytes) VALUES (?,?,?)")
       .bind(key, user.sub, bytes.byteLength)
       .run();
